@@ -4,6 +4,14 @@ All notable changes to HA Roomboard are documented here.
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-21
+
+- Update compatibility validation for Home Assistant 2026.12.3.
+- Prevent duplicate registry subscriptions and clean up subscriptions that resolve after the card is removed.
+- Bound dashboard refresh intervals, honour explicit entity exclusions and skip direct actions on unavailable entities.
+- Open More Info for button entities so including a button does not turn its tile into an immediate press.
+- Validate the HACS Dashboard package without ignored checks before publishing.
+
 ## 0.4.1 - 2026-08-17
 
 - Repair HACS version detection after the initial 0.4.0 release packaging change.

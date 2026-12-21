@@ -204,6 +204,21 @@ const darkDashboard = await DarkStrategy.generate({}, hass);
 assert.equal(lightDashboard.views[0].cards[0].appearance, "light");
 assert.equal(darkDashboard.views[0].cards[0].appearance, "dark");
 
+const guardedDashboard = await Strategy.generate({
+  refresh_interval: "invalid",
+  include_entities: ["light.artem_nightstand"],
+  exclude_entities: ["light.artem_nightstand", "sensor.bedroom_humidity"],
+}, hass);
+const guardedConfig = guardedDashboard.views.find((view) => view.path === "bedroom").cards[0];
+assert.equal(guardedConfig.refresh_interval, 60);
+assert.ok(!guardedConfig.room.items.some((item) => item.entity_id === "light.artem_nightstand"));
+const guardedTemperature = guardedConfig.room.items.find(
+  (item) => item.entity_id === "sensor.bedroom_temperature",
+);
+assert.ok(!guardedTemperature.secondary.some((item) => item.entity_id === "sensor.bedroom_humidity"));
+const boundedDashboard = await Strategy.generate({ refresh_interval: 1e12 }, hass);
+assert.ok(boundedDashboard.views[0].cards[0].refresh_interval * 1000 <= 2_147_483_647);
+
 const roomCard = new RoomCard();
 roomCard.setConfig(bedroomConfig);
 roomCard.hass = hass;
@@ -266,6 +281,21 @@ await overviewCard.toggleAutomationEnabled("automation.hall_lights");
 assert.deepEqual(serviceCalls.at(-1), ["automation", "turn_on", { entity_id: "automation.hall_lights" }]);
 states["automation.hall_lights"].state = "on";
 
+const previousServiceCount = serviceCalls.length;
+states["button.reset"] = { state: "unknown", attributes: {} };
+await roomCard.activate("button.reset");
+assert.equal(roomCard.events.at(-1).detail.entityId, "button.reset");
+states["button.reset"].state = "2026-12-20T12:00:00+00:00";
+await roomCard.activate("button.reset");
+assert.equal(roomCard.events.at(-1).detail.entityId, "button.reset");
+await roomCard.activate("light.artem_nightstand_old");
+assert.equal(roomCard.events.at(-1).detail.entityId, "light.artem_nightstand_old");
+states["automation.hall_lights"].state = "unavailable";
+await overviewCard.toggleAutomationEnabled("automation.hall_lights");
+await overviewCard.toggleAutomationEnabled("light.artem_nightstand");
+assert.equal(serviceCalls.length, previousServiceCount);
+states["automation.hall_lights"].state = "on";
+
 entities = entities.concat([
   { entity_id: "switch.bedroom_new_device", device_id: "area_device_2", name: "New Bedroom Device" },
 ]);
@@ -291,5 +321,37 @@ assert.ok(
   overviewCard._config.global_actions.some((item) => item.entity_id === "scene.movie_time"),
   "live discovery must pick up newly added scenes",
 );
+
+const pendingSubscriptions = [];
+const unsubscribed = [];
+const liveHass = {
+  ...hass,
+  connection: {
+    subscribeEvents: (_callback, eventType) => new Promise((resolve) => {
+      pendingSubscriptions.push(() => resolve(() => unsubscribed.push(eventType)));
+    }),
+  },
+};
+const liveCard = new RoomCard();
+liveCard.isConnected = true;
+liveCard.setConfig(bedroomConfig);
+liveCard.hass = liveHass;
+liveCard.hass = liveHass;
+assert.equal(pendingSubscriptions.length, 3, "pending subscriptions must not be duplicated");
+liveCard.isConnected = false;
+liveCard.disconnectedCallback();
+pendingSubscriptions.splice(0).forEach((resolve) => resolve());
+await Promise.resolve();
+assert.equal(unsubscribed.length, 3, "late subscriptions must be removed after disconnect");
+
+liveCard.isConnected = true;
+liveCard.connectedCallback();
+assert.equal(pendingSubscriptions.length, 3);
+pendingSubscriptions.splice(0).forEach((resolve) => resolve());
+await Promise.resolve();
+liveCard.isConnected = false;
+liveCard.disconnectedCallback();
+await Promise.resolve();
+assert.equal(unsubscribed.length, 6, "reconnected subscriptions must also be removed");
 
 console.log("HA Roomboard behavior tests passed");

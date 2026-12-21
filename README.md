@@ -24,6 +24,8 @@
 
 Roomboard reads the Areas, devices and entities you already have, then turns them into a responsive dashboard with one view per room. It prefers everyday controls, keeps technical noise out of the way, and refreshes itself when your Home Assistant setup changes.
 
+![Roomboard Kitchen view with three example device tiles](assets/roomboard-preview.png)
+
 ## Start here
 
 **Already using HACS?** Use the **Open in HACS** button above, add HA Roomboard as a **Dashboard** repository, download it, then go to **Settings → Dashboards → Add dashboard → Community dashboards**.
@@ -213,6 +215,7 @@ There is an upstream HACS limitation affecting icon resolution for some custom r
 ## Requirements
 
 - Home Assistant **2026.5 or newer**.
+- Compatibility tested with Home Assistant **2026.12.3**.
 - A modern browser supported by current Home Assistant.
 - HACS is recommended for installation and updates.
 
@@ -235,7 +238,7 @@ The distributed frontend is `dist/ha-roomboard.js`.
 Run the local checks with:
 
 ```bash
-npm test
+npm run check
 ```
 
 GitHub Actions also runs JavaScript/behaviour validation and the official HACS validation workflow on changes.

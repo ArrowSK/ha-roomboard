@@ -1,8 +1,16 @@
-const ROOMBOARD_VERSION = "0.4.1";
+const ROOMBOARD_VERSION = "0.4.2";
 const STRATEGY_TYPE = "ha-roomboard";
 const LIGHT_STRATEGY_TYPE = "ha-roomboard-light";
 const DARK_STRATEGY_TYPE = "ha-roomboard-dark";
 const DEFAULT_REFRESH_SECONDS = 60;
+const MAX_REFRESH_SECONDS = Math.floor(2_147_483_647 / 1000);
+
+function refreshIntervalSeconds(value) {
+  const seconds = Number(value || DEFAULT_REFRESH_SECONDS);
+  return Number.isFinite(seconds)
+    ? Math.min(MAX_REFRESH_SECONDS, Math.max(30, seconds))
+    : DEFAULT_REFRESH_SECONDS;
+}
 
 const PRIMARY_DOMAINS = new Set([
   "light",
@@ -328,7 +336,8 @@ function buildRoom(area, devices, entities, hass, options) {
   const secondaryByDevice = new Map();
   for (const entry of roomEntries) {
     const stateObj = hass.states[entry.entity_id];
-    if (!entry.device_id || !isSecondary(entry, stateObj)) continue;
+    if (!entry.device_id || options.excludeEntities.has(entry.entity_id)) continue;
+    if (!isSecondary(entry, stateObj)) continue;
     if (entry.disabled_by || entry.hidden_by || entry.entity_category === "config") continue;
     const list = secondaryByDevice.get(entry.device_id) || [];
     list.push({
@@ -376,25 +385,6 @@ function buildRoom(area, devices, entities, hass, options) {
       secondary: (secondaryByDevice.get(entry.device_id) || [])
         .filter((secondary) => secondary.entity_id !== entry.entity_id)
         .slice(0, 3),
-    });
-  }
-
-  for (const entityId of options.includeEntities) {
-    if (items.some((item) => item.entity_id === entityId)) continue;
-    const entry = entities.find((candidate) => candidate.entity_id === entityId);
-    if (!entry) continue;
-    const inherited = !entry.area_id && entry.device_id && areaDeviceIds.has(entry.device_id);
-    if (entry.area_id !== area.area_id && !inherited) continue;
-    const stateObj = hass.states[entityId];
-    const device = deviceMap.get(entry.device_id);
-    items.push({
-      entity_id: entityId,
-      name: friendlyName(entry, stateObj, device),
-      device_name: deviceName(device),
-      domain: domainOf(entityId),
-      device_class: stateDeviceClass(stateObj),
-      explicit: true,
-      secondary: (secondaryByDevice.get(entry.device_id) || []).slice(0, 3),
     });
   }
 
@@ -545,7 +535,7 @@ function automationEditorPath(hass, entityId) {
   const automationId = hass?.states?.[entityId]?.attributes?.id;
   return automationId
     ? `/config/automation/edit/${encodeURIComponent(automationId)}`
-    : `/config/automation/show/${entityId}`;
+    : `/config/automation/show/${encodeURIComponent(entityId)}`;
 }
 
 function automationToggleMeta(hass, entityId) {
@@ -616,7 +606,7 @@ class HaRoomboardDashboardStrategy extends HTMLElement {
   static async generate(config, hass) {
     const liveConfig = discoveryConfig(config);
     const { rooms, nav, globalActions } = await discoverDashboard(liveConfig, hass);
-    const refreshSeconds = Math.max(30, Number(config.refresh_interval || DEFAULT_REFRESH_SECONDS));
+    const refreshSeconds = refreshIntervalSeconds(config.refresh_interval);
     const unavailableMode = ["collapse", "show", "hide"].includes(config.unavailable_mode)
       ? config.unavailable_mode
       : config.show_unavailable === false
@@ -707,7 +697,7 @@ class RoomboardBaseCard extends HTMLElement {
     this._config = undefined;
     this._refreshTimer = undefined;
     this._refreshing = false;
-    this._registryUnsubs = [];
+    this._registrySubscription = undefined;
     this._refreshDebounce = undefined;
     this._navScrollLeft = 0;
   }
@@ -729,10 +719,8 @@ class RoomboardBaseCard extends HTMLElement {
     if (this._refreshTimer) clearInterval(this._refreshTimer);
     if (this._refreshDebounce) clearTimeout(this._refreshDebounce);
     this._refreshTimer = undefined;
-    for (const unsubscribe of this._registryUnsubs) {
-      try { unsubscribe(); } catch (_error) {}
-    }
-    this._registryUnsubs = [];
+    this._refreshDebounce = undefined;
+    this.stopRegistrySubscription();
   }
 
   getCardSize() {
@@ -746,18 +734,38 @@ class RoomboardBaseCard extends HTMLElement {
   ensureLiveDiscovery() {
     if (!this.isConnected || !this._hass || !this._config) return;
     if (!this._refreshTimer) {
-      const seconds = Math.max(30, Number(this._config.refresh_interval || DEFAULT_REFRESH_SECONDS));
+      const seconds = refreshIntervalSeconds(this._config.refresh_interval);
       this._refreshTimer = setInterval(() => this.refreshDiscovery(), seconds * 1000);
     }
-    if (!this._registryUnsubs.length && this._hass.connection?.subscribeEvents) {
-      for (const eventType of ["entity_registry_updated", "device_registry_updated", "area_registry_updated"]) {
-        const result = this._hass.connection.subscribeEvents(() => this.scheduleDiscoveryRefresh(), eventType);
-        Promise.resolve(result)
-          .then((unsubscribe) => {
-            if (typeof unsubscribe === "function") this._registryUnsubs.push(unsubscribe);
-          })
-          .catch(() => {});
-      }
+    const connection = this._hass.connection;
+    if (this._registrySubscription?.connection === connection) return;
+    this.stopRegistrySubscription();
+    if (!connection?.subscribeEvents) return;
+
+    const subscription = { connection, unsubscribes: [] };
+    this._registrySubscription = subscription;
+    for (const eventType of ["entity_registry_updated", "device_registry_updated", "area_registry_updated"]) {
+      void this.subscribeRegistryEvent(subscription, eventType);
+    }
+  }
+
+  async subscribeRegistryEvent(subscription, eventType) {
+    try {
+      const unsubscribe = await subscription.connection.subscribeEvents(() => {
+        if (this._registrySubscription === subscription) this.scheduleDiscoveryRefresh();
+      }, eventType);
+      if (this._registrySubscription === subscription) subscription.unsubscribes.push(unsubscribe);
+      else await unsubscribe();
+    } catch {
+      // Periodic discovery still works when registry events are unavailable.
+    }
+  }
+
+  stopRegistrySubscription() {
+    const subscription = this._registrySubscription;
+    this._registrySubscription = undefined;
+    for (const unsubscribe of subscription?.unsubscribes ?? []) {
+      Promise.resolve().then(unsubscribe).catch(() => {});
     }
   }
 
@@ -768,9 +776,12 @@ class RoomboardBaseCard extends HTMLElement {
 
   async refreshDiscovery() {
     if (this._refreshing || !this._hass || !this._config?.discovery_config) return;
+    const config = this._config;
+    const connection = this._hass.connection;
     this._refreshing = true;
     try {
-      const discovery = await discoverDashboard(this._config.discovery_config, this._hass);
+      const discovery = await discoverDashboard(config.discovery_config, this._hass);
+      if (config !== this._config || connection !== this._hass.connection) return;
       this.captureNavScroll();
       this.applyDiscovery(discovery);
       this.render();
@@ -810,7 +821,7 @@ class RoomboardBaseCard extends HTMLElement {
             .map(
               (item) => `
                 <a class="nav-item ${item.path === currentPath ? "selected" : ""}"
-                   href="${escapeHtml(`${base}/${item.path}`)}">
+                   href="${escapeHtml(`${base}/${encodeURIComponent(item.path)}`)}">
                   <ha-icon icon="${escapeHtml(item.icon || "mdi:door")}"></ha-icon>
                   <span>${escapeHtml(item.title)}</span>
                 </a>`,
@@ -1008,7 +1019,8 @@ class RoomboardBaseCard extends HTMLElement {
 
   async toggleAutomationEnabled(entityId) {
     const hass = this._hass;
-    if (!hass?.states?.[entityId]) return;
+    const state = hass?.states?.[entityId]?.state;
+    if (domainOf(entityId) !== "automation" || (state !== "on" && state !== "off")) return;
     const meta = automationToggleMeta(hass, entityId);
     try {
       await hass.callService("automation", meta.service, { entity_id: entityId });
@@ -1065,6 +1077,10 @@ class HaRoomboardRoomCard extends RoomboardBaseCard {
     const hass = this._hass;
     const stateObj = hass?.states?.[entityId];
     if (!hass || !stateObj) return;
+    if (isUnavailableState(stateObj)) {
+      this.showMoreInfo(entityId);
+      return;
+    }
     const domain = domainOf(entityId);
 
     try {
@@ -1074,10 +1090,6 @@ class HaRoomboardRoomCard extends RoomboardBaseCard {
       }
       if (domain === "scene") {
         await hass.callService("scene", "turn_on", { entity_id: entityId });
-        return;
-      }
-      if (domain === "button") {
-        await hass.callService("button", "press", { entity_id: entityId });
         return;
       }
       this.showMoreInfo(entityId);
@@ -1515,7 +1527,7 @@ class HaRoomboardOverviewCard extends RoomboardBaseCard {
 
   async activateGlobalAction(entityId) {
     const stateObj = this._hass?.states?.[entityId];
-    if (!stateObj) return;
+    if (isUnavailableState(stateObj)) return;
     const domain = domainOf(entityId);
     try {
       if (domain === "scene") {
@@ -1561,7 +1573,7 @@ class HaRoomboardOverviewCard extends RoomboardBaseCard {
           (item) => !isUnavailableState(this._hass.states[item.entity_id]),
         ).length;
         return `
-          <a class="room-card" href="${escapeHtml(`${base}/${room.path}`)}">
+          <a class="room-card" href="${escapeHtml(`${base}/${encodeURIComponent(room.path)}`)}">
             <span class="room-icon"><ha-icon icon="${escapeHtml(room.icon || "mdi:floor-plan")}"></ha-icon></span>
             <span class="room-copy">
               <strong>${escapeHtml(room.title)}</strong>

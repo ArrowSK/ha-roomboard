@@ -11,16 +11,27 @@ on:
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
+  hacs:
     runs-on: ubuntu-latest
+    steps:
+      - name: Validate HACS package
+        uses: hacs/action@main
+        with:
+          category: plugin
+
+  release:
+    needs: hacs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -81,12 +92,23 @@ jobs:
           }
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "$TAG already exists; ensuring the HACS plugin asset is attached."
-            retry gh release upload "$TAG" dist/ha-roomboard.js --clobber
+            tag_sha=$(git rev-parse "$TAG^{commit}")
+            if [ "$tag_sha" != "$GITHUB_SHA" ]; then
+              echo "Release $TAG already belongs to a different commit."
+              exit 1
+            fi
+            digest=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.name == "ha-roomboard.js") | .digest')
+            expected="sha256:$(sha256sum dist/ha-roomboard.js | cut -d ' ' -f 1)"
+            if [ -z "$digest" ]; then
+              retry gh release upload "$TAG" dist/ha-roomboard.js
+            elif [ "$digest" != "$expected" ]; then
+              echo "The existing release asset does not match the candidate."
+              exit 1
+            fi
           else
             retry gh release create "$TAG" \
               dist/ha-roomboard.js \
-              --target "main" \
+              --target "$GITHUB_SHA" \
               --title "HA Roomboard $VERSION" \
               --notes-file /tmp/release-notes.md
           fi
