@@ -4,6 +4,12 @@ All notable changes to HA Roomboard are documented here.
 
 ## Unreleased
 
+## 0.4.3 - 2026-12-29
+
+- Keep room and overview controls in place during unrelated Home Assistant state updates.
+- Restore keyboard focus and navigation scroll after relevant updates and discovery.
+- Document direct installation from Marketplace and HACS.
+
 ## 0.4.2 - 2026-12-21
 
 - Update compatibility validation for Home Assistant 2026.12.3.

@@ -354,4 +354,29 @@ liveCard.disconnectedCallback();
 await Promise.resolve();
 assert.equal(unsubscribed.length, 6, "reconnected subscriptions must also be removed");
 
+
+for (const [Card, config] of [[RoomCard, bedroomConfig], [OverviewCard, overviewConfig]]) {
+  const card = new Card();
+  card.setConfig(config);
+  card.hass = hass;
+  let renders = 0;
+  const render = card.render.bind(card);
+  card.render = () => { renders++; render(); };
+  for (let i = 0; i < 100; i++) {
+    card.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: String(i) } } };
+  }
+  assert.equal(renders, 0);
+  assert.equal(card._hass.states["sensor.unrelated"].state, "99");
+  const id = (config.room || config.rooms[0]).items[0].entity_id;
+  let focused = false;
+  const button = { tagName: "BUTTON", className: "more", dataset: { entity: id } };
+  card.shadowRoot.activeElement = button;
+  card.shadowRoot.querySelectorAll = (selector) => selector === "button, a, summary"
+    ? [{ ...button, focus: () => { focused = true; } }] : [];
+  card.hass = { ...hass, states: { ...hass.states, [id]: { ...hass.states[id], state: "unavailable" } } };
+  assert.equal(renders, 1);
+  assert.ok(focused);
+  card.hass = hass;
+  assert.equal(renders, 2);
+}
 console.log("HA Roomboard behavior tests passed");

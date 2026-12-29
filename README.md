@@ -28,7 +28,7 @@ Roomboard reads the Areas, devices and entities you already have, then turns the
 
 ## Start here
 
-**Already using HACS?** Use the **Open in HACS** button above, add HA Roomboard as a **Dashboard** repository, download it, then go to **Settings → Dashboards → Add dashboard → Community dashboards**.
+Open **Marketplace** on Home Assistant 2026.11 or later, or **HACS** on earlier versions. Search for **HA Roomboard** and download it.
 
 Choose the version you prefer:
 
@@ -188,17 +188,13 @@ Area selectors can use either the Home Assistant Area ID or the displayed Area n
 
 ## Installation
 
-### HACS — recommended
+### Marketplace or HACS
 
-Use the button at the top of this README, or add the repository manually:
+Open **Marketplace** on Home Assistant 2026.11 or later, or **HACS** on earlier versions. Search for **HA Roomboard** and download it.
 
-1. Open **HACS**.
-2. Open the **⋮** menu → **Custom repositories**.
-3. Add `https://github.com/ArrowSK/ha-roomboard`.
-4. Select **Dashboard**.
-5. Download **HA Roomboard**.
-6. Refresh the Home Assistant frontend if HACS asks you to.
-7. Open **Settings → Dashboards → Add dashboard** and select a Roomboard strategy under **Community dashboards**.
+If the listing is missing, open **Custom repositories**, add `https://github.com/ArrowSK/ha-roomboard` under **Dashboard**, then download **HA Roomboard**.
+
+Refresh the frontend if prompted. Go to **Settings → Dashboards → Add dashboard → Community dashboards** and select a Roomboard strategy.
 
 If Roomboard does not appear under Community dashboards, confirm the resource exists under **Settings → Dashboards → Resources**, then hard-refresh the browser.
 
@@ -209,8 +205,6 @@ HACS is strongly recommended. For manual use, copy `dist/ha-roomboard.js` into a
 ## HACS icon and branding
 
 The repository contains its own independent Roomboard icon in `assets/icon.png` and conventional root-level `icon.png` / `dark_icon.png` assets for repository and HACS-facing branding. The artwork is original to this project and does not use Tuya or Smart Life artwork.
-
-There is an upstream HACS limitation affecting icon resolution for some custom repositories in current HACS 2.0.5 builds. If HACS still shows a generic placeholder after redownloading, that does **not** mean the Roomboard icon is missing from this repository; HACS's current custom-repository icon path can be the limiting layer. The README and GitHub repository will still use the project icon directly.
 
 ## Requirements
 

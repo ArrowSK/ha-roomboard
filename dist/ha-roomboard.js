@@ -1,4 +1,4 @@
-const ROOMBOARD_VERSION = "0.4.2";
+const ROOMBOARD_VERSION = "0.4.3";
 const STRATEGY_TYPE = "ha-roomboard";
 const LIGHT_STRATEGY_TYPE = "ha-roomboard-light";
 const DARK_STRATEGY_TYPE = "ha-roomboard-dark";
@@ -703,10 +703,53 @@ class RoomboardBaseCard extends HTMLElement {
   }
 
   set hass(hass) {
-    this.captureNavScroll();
+    const previous = this._hass;
     this._hass = hass;
     this.ensureLiveDiscovery();
+    if (!hass || !this._config) return;
+    if (previous && previous.connection === hass.connection &&
+        !this.watchedEntities().some((id) => previous.states[id] !== hass.states[id])) return;
+    this.renderPreservingPosition();
+  }
+
+  watchedEntities() {
+    if (this._watchedConfig === this._config) return this._watchedIds;
+    const ids = new Set();
+    const addItem = (item) => {
+      ids.add(item.entity_id);
+      for (const metric of asArray(item.secondary)) ids.add(metric.entity_id);
+    };
+    const rooms = this._config.room ? [this._config.room] : this._config.rooms;
+    for (const room of rooms) {
+      room.items.forEach(addItem);
+      asArray(room.management_items).forEach(addItem);
+      // Include unavailable candidates so they can become the preferred summary.
+      for (const candidates of Object.values(room.summary_candidates || {})) {
+        for (const id of asArray(candidates)) ids.add(id);
+      }
+    }
+    asArray(this._config.global_actions).forEach(addItem);
+    this._watchedConfig = this._config;
+    this._watchedIds = [...ids];
+    return this._watchedIds;
+  }
+
+  renderPreservingPosition() {
+    const active = this.shadowRoot.activeElement;
+    this.captureNavScroll();
     this.render();
+    if (active) {
+      const controls = this.shadowRoot.querySelectorAll("button, a, summary");
+      for (const control of controls) {
+        if (control.tagName === active.tagName && control.className === active.className &&
+            control.href === active.href && control.dataset.entity === active.dataset.entity &&
+            control.dataset.automationToggle === active.dataset.automationToggle &&
+            (control.tagName !== "SUMMARY" || control.parentElement.className === active.parentElement?.className)) {
+          control.focus({ preventScroll: true });
+          break;
+        }
+      }
+    }
     this.restoreNavScroll();
   }
 
@@ -782,10 +825,8 @@ class RoomboardBaseCard extends HTMLElement {
     try {
       const discovery = await discoverDashboard(config.discovery_config, this._hass);
       if (config !== this._config || connection !== this._hass.connection) return;
-      this.captureNavScroll();
       this.applyDiscovery(discovery);
-      this.render();
-      this.restoreNavScroll();
+      this.renderPreservingPosition();
     } catch (error) {
       console.warn("HA Roomboard live discovery refresh failed", error);
     } finally {
